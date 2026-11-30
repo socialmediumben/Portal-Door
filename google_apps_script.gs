@@ -87,6 +87,99 @@ function getGameRoomFolder() {
   return DriveApp.createFolder('Game Room Media');
 }
 
+// Helper to get or automatically create the "Game_Room_Presets" sheet tab
+function getGameRoomPresetsSheet(ss) {
+  if (!ss) ss = getSpreadsheet();
+  var sheet = ss.getSheetByName('Game_Room_Presets');
+  if (!sheet) {
+    sheet = ss.insertSheet('Game_Room_Presets');
+    sheet.appendRow([
+      'Timestamp', 'ID', 'Name', 'Card_ID', 'Uploader_Name', 'Visibility',
+      'Lighting_Name', 'Lighting_Hex', 'Brightness',
+      'Window_Media', 'Window_Media_Url',
+      'Frame_Media', 'Frame_Media_Url',
+      'Table_Media', 'Table_Media_Url',
+      'Tag', 'Description'
+    ]);
+    sheet.getRange(1, 1, 1, 17).setFontWeight('bold');
+  }
+  return sheet;
+}
+
+// Helper: Read presets from the Game_Room_Presets sheet tab
+function readGameRoomPresetsFromSheet(targetCardId, includeAll) {
+  var presets = [];
+  try {
+    var ss = getSpreadsheet();
+    var sheet = ss.getSheetByName('Game_Room_Presets');
+    if (!sheet) return presets;
+
+    var values = sheet.getDataRange().getDisplayValues();
+    if (!values || values.length <= 1) return presets;
+
+    var cleanTarget = targetCardId ? String(targetCardId).trim() : '';
+
+    for (var r = 1; r < values.length; r++) {
+      var row = values[r];
+      if (!row || row.length === 0 || !row[1]) continue;
+
+      var timestamp = row[0] ? new Date(row[0]).toISOString() : new Date().toISOString();
+      var id = String(row[1] || '').trim();
+      var name = String(row[2] || '').trim();
+      var cardId = String(row[3] || '').trim();
+      var uploaderName = String(row[4] || '').trim();
+      var visibility = String(row[5] || 'public').toLowerCase().trim();
+      if (visibility !== 'private') visibility = 'public';
+
+      var lightingName = String(row[6] || '').trim();
+      var lightingHex = String(row[7] || '#f59e0b').trim();
+      var brightness = Number(row[8]) || 80;
+      var windowMedia = String(row[9] || '').trim();
+      var windowMediaUrl = String(row[10] || '').trim();
+      var frameMedia = String(row[11] || '').trim();
+      var frameMediaUrl = String(row[12] || '').trim();
+      var tableMedia = String(row[13] || '').trim();
+      var tableMediaUrl = String(row[14] || '').trim();
+      var tag = String(row[15] || 'Custom').trim();
+      var description = String(row[16] || '').trim();
+
+      var isPrivate = visibility === 'private';
+      var isOwner = Boolean(cleanTarget && (cardId === cleanTarget || cardId.includes(cleanTarget) || cleanTarget.includes(cardId)));
+      if (isPrivate && !isOwner && !includeAll) {
+        continue;
+      }
+
+      presets.push({
+        id: id,
+        name: name,
+        description: description,
+        lightingName: lightingName,
+        lightingHex: lightingHex,
+        brightness: brightness,
+        windowMedia: windowMedia,
+        windowMediaUrl: windowMediaUrl,
+        frameMedia: frameMedia,
+        frameMediaUrl: frameMediaUrl,
+        tableMedia: tableMedia,
+        tableMediaUrl: tableMediaUrl,
+        tag: tag,
+        cardId: cardId,
+        uploaderName: uploaderName,
+        visibility: visibility,
+        isCustom: true,
+        createdAt: timestamp
+      });
+    }
+
+    presets.sort(function(a, b) {
+      return new Date(b.createdAt) - new Date(a.createdAt);
+    });
+  } catch (err) {
+    Logger.log("Error reading presets from sheet: " + err);
+  }
+  return presets;
+}
+
 // Helper to rename spreadsheet to "SM App Database"
 function renameSpreadsheetToSMAppDatabase() {
   var ss = getSpreadsheet();
@@ -435,6 +528,16 @@ function doGet(e) {
         status: 'success',
         count: grItems.length,
         items: grItems
+      })).setMimeType(ContentService.MimeType.JSON);
+    }
+
+    // Check if Game Room presets was requested via GET URL
+    if (e && e.parameter && (e.parameter.action === 'gameroom_presets' || e.parameter.action === 'get_gameroom_presets' || e.parameter.tab === 'Game_Room_Presets')) {
+      var grPresets = readGameRoomPresetsFromSheet(e.parameter.cardId, e.parameter.all === 'true' || e.parameter.dev === 'true');
+      return ContentService.createTextOutput(JSON.stringify({
+        status: 'success',
+        count: grPresets.length,
+        presets: grPresets
       })).setMimeType(ContentService.MimeType.JSON);
     }
 
@@ -793,6 +896,129 @@ function doPost(e) {
         status: deleted ? 'success' : 'not_found',
         message: deleted ? ('Media row ' + targetId + ' deleted from Game_Room_Media') : ('ID ' + targetId + ' not found in Game_Room_Media'),
         deletedId: targetId
+      })).setMimeType(ContentService.MimeType.JSON);
+    }
+
+    // ==========================================
+    // ACTION 2F: GET GAME ROOM PRESETS
+    // ==========================================
+    if (data.action === 'gameroom_presets' || data.action === 'get_gameroom_presets') {
+      var grPresets = readGameRoomPresetsFromSheet(data.cardId, data.all === true || data.dev === true);
+      return ContentService.createTextOutput(JSON.stringify({
+        status: 'success',
+        count: grPresets.length,
+        presets: grPresets
+      })).setMimeType(ContentService.MimeType.JSON);
+    }
+
+    // ==========================================
+    // ACTION 2G: SAVE / UPDATE GAME ROOM PRESET
+    // ==========================================
+    if (data.action === 'save_gameroom_preset') {
+      var pId = String(data.id || ('preset_' + new Date().getTime())).trim();
+      var pName = String(data.name || '').trim();
+      var pCardId = String(data.cardId || '').trim();
+      var pUploader = String(data.uploaderName || 'Member').trim();
+      var pVis = String(data.visibility || 'public').toLowerCase().trim();
+      if (pVis !== 'private') pVis = 'public';
+
+      var pLightName = String(data.lightingName || 'Custom Chamber Lighting').trim();
+      var pLightHex = String(data.lightingHex || '#f59e0b').trim();
+      var pBright = Number(data.brightness) || 80;
+      var pWinMedia = String(data.windowMedia || '').trim();
+      var pWinUrl = String(data.windowMediaUrl || '').trim();
+      var pFrameMedia = String(data.frameMedia || '').trim();
+      var pFrameUrl = String(data.frameMediaUrl || '').trim();
+      var pTableMedia = String(data.tableMedia || '').trim();
+      var pTableUrl = String(data.tableMediaUrl || '').trim();
+      var pTag = String(data.tag || 'Custom').trim();
+      var pDesc = String(data.description || '').trim();
+      var pTime = data.createdAt || new Date().toISOString();
+
+      var ss = getSpreadsheet();
+      var presetSheet = getGameRoomPresetsSheet(ss);
+      var values = presetSheet.getDataRange().getValues();
+      var existingRow = -1;
+
+      for (var r = 1; r < values.length; r++) {
+        if (String(values[r][1]).trim() === pId) {
+          existingRow = r + 1;
+          break;
+        }
+      }
+
+      var rowValues = [
+        pTime, pId, pName, pCardId, pUploader, pVis,
+        pLightName, pLightHex, pBright,
+        pWinMedia, pWinUrl,
+        pFrameMedia, pFrameUrl,
+        pTableMedia, pTableUrl,
+        pTag, pDesc
+      ];
+
+      if (existingRow > 0) {
+        presetSheet.getRange(existingRow, 1, 1, 17).setNumberFormat('@').setValues([rowValues]);
+      } else {
+        var targetRow = getLastContentRow(presetSheet) + 1;
+        presetSheet.getRange(targetRow, 1, 1, 17).setNumberFormat('@').setValues([rowValues]);
+      }
+
+      var savedPreset = {
+        id: pId,
+        name: pName,
+        description: pDesc,
+        lightingName: pLightName,
+        lightingHex: pLightHex,
+        brightness: pBright,
+        windowMedia: pWinMedia,
+        windowMediaUrl: pWinUrl,
+        frameMedia: pFrameMedia,
+        frameMediaUrl: pFrameUrl,
+        tableMedia: pTableMedia,
+        tableMediaUrl: pTableUrl,
+        tag: pTag,
+        cardId: pCardId,
+        uploaderName: pUploader,
+        visibility: pVis,
+        isCustom: true,
+        createdAt: pTime
+      };
+
+      return ContentService.createTextOutput(JSON.stringify({
+        status: 'success',
+        preset: savedPreset
+      })).setMimeType(ContentService.MimeType.JSON);
+    }
+
+    // ==========================================
+    // ACTION 2H: DELETE GAME ROOM PRESET
+    // ==========================================
+    if (data.action === 'delete_gameroom_preset') {
+      var targetPresetId = String(data.id || '').trim();
+      if (!targetPresetId) {
+        return ContentService.createTextOutput(JSON.stringify({
+          status: 'error',
+          message: 'No preset ID provided.'
+        })).setMimeType(ContentService.MimeType.JSON);
+      }
+
+      var ss = getSpreadsheet();
+      var presetSheet = getGameRoomPresetsSheet(ss);
+      var values = presetSheet.getDataRange().getValues();
+      var deleted = false;
+
+      for (var r = values.length - 1; r >= 1; r--) {
+        if (String(values[r][1]).trim() === targetPresetId) {
+          presetSheet.deleteRow(r + 1);
+          deleted = true;
+          break;
+        }
+      }
+
+      return ContentService.createTextOutput(JSON.stringify({
+        status: 'success',
+        deleted: deleted,
+        id: targetPresetId
       })).setMimeType(ContentService.MimeType.JSON);
     }
 
