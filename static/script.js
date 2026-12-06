@@ -4222,27 +4222,59 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    // --- Data reload function ---
-    async function reloadData() {
-        showToast('🔄 Refreshing Portal Data...');
-        mediaTitle.textContent = "Refreshing Data...";
-        mediaTitle.classList.add('visible');
-        try {
-            const ok = await loadMediaDatabase();
-
-            mediaTitle.textContent = ok ? "Data Refreshed! 🔄" : "Refresh Failed!";
-            showToast(ok ? '✅ Portal Data Refreshed' : '⚠️ Refresh Failed');
-        } catch (e) {
-            mediaTitle.textContent = "Refresh Failed!";
-            showToast('⚠️ Refresh Failed');
+    // Clean up cache-busting ?_refresh= query param after a hard refresh so the URL stays tidy
+    try {
+        const currentUrl = new URL(window.location.href);
+        if (currentUrl.searchParams.has('_refresh')) {
+            currentUrl.searchParams.delete('_refresh');
+            window.history.replaceState({}, document.title, currentUrl.toString());
         }
-        setTimeout(() => {
-            mediaTitle.classList.remove('visible');
-        }, 1500);
+    } catch (_) {}
+
+    // --- Hard Refresh whole page (clears browser caches & busts HTTP cache to load new deploys) ---
+    async function reloadData() {
+        showToast('🔄 Hard Refreshing Portal...');
+        if (mediaTitle) {
+            mediaTitle.textContent = "Hard Refreshing Page...";
+            mediaTitle.classList.add('visible');
+        }
+
+        // Clear any Cache Storage entries & unregister stale service workers if present
+        try {
+            if ('caches' in window) {
+                const cacheKeys = await window.caches.keys();
+                await Promise.all(cacheKeys.map((key) => window.caches.delete(key)));
+            }
+        } catch (_) {}
+
+        try {
+            if ('serviceWorker' in navigator) {
+                const regs = await navigator.serviceWorker.getRegistrations();
+                await Promise.all(regs.map((r) => r.unregister()));
+            }
+        } catch (_) {}
+
+        // Navigate to a cache-busted URL so the browser fetches fresh HTML, JS, and CSS
+        try {
+            const url = new URL(window.location.href);
+            url.searchParams.set('_refresh', String(Date.now()));
+            window.location.replace(url.toString());
+        } catch (_) {
+            window.location.reload();
+        }
     }
 
     // --- Global Keypad & Keyboard Listener (Pure Keypad / NFC Navigation) ---
     document.addEventListener('keydown', (event) => {
+        // Global Hard Refresh Hotkey: ) or F5 or BrowserRefresh works in any state (unless typing in an input)
+        if (event.key === ')' || event.code === 'F5' || event.key === 'BrowserRefresh') {
+            if (document.activeElement !== contentIdInput && document.activeElement !== scriptUrlInput) {
+                event.preventDefault();
+                reloadData();
+                return;
+            }
+        }
+
         // --- 0. DELETE CONFIRMATION MODAL NAVIGATION ---
         if (isDeleteConfirmOpen) {
             resetDeleteInactivityTimer();
@@ -4473,7 +4505,7 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
 
-        // Hotkey: ) or F5 reloads Google Sheet / local database
+        // Hotkey: ) or F5 performs a cache-busting Hard Refresh of the whole page
         if (event.key === ')' || event.code === 'F5' || event.key === 'BrowserRefresh') {
             event.preventDefault();
             reloadData();

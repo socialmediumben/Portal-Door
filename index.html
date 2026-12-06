@@ -7,7 +7,7 @@
     <meta http-equiv="Pragma" content="no-cache">
     <meta http-equiv="Expires" content="0">
     <title>Portal Door</title>
-    <link rel="stylesheet" href="static/style.css?v=8.5.4">
+    <link rel="stylesheet" href="static/style.css?v=8.5.6">
     <!-- Google MediaPipe for AI Multi-Person Background Segmentation (Groups & Solo) -->
     <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
     <script src="https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation/selfie_segmentation.js" crossorigin="anonymous"></script>
@@ -21,13 +21,13 @@
             <span class="dev-title"><span class="dev-indicator"></span> DEVELOPER MODE</span>
             <div class="dev-bar-actions">
                 <button id="fullscreenToggleBtn" class="dev-photobooth-btn" title="Toggle Fullscreen (()">⛶ Fullscreen</button>
-                <button id="refreshDataBtn" class="dev-photobooth-btn" title="Reload Database ())">🔄 Refresh</button>
+                <button id="refreshDataBtn" class="dev-photobooth-btn" title="Hard Refresh Page ())">🔄 Hard Refresh</button>
                 <button id="photoboothToggleBtn" class="dev-photobooth-btn" title="Toggle Photobooth Mode (*)">📸 Photo: OFF</button>
                 <button id="bgRemovalToggleBtn" class="dev-photobooth-btn" title="Toggle Physical / Digital Background (-)">🎭 Digital Background</button>
                 <button id="costumeContestToggleBtn" class="dev-photobooth-btn" title="Toggle Costume Contest Mode (C)">🏆 Contest: OFF</button>
                 <button id="impactToggleBtn" class="dev-photobooth-btn" title="Impact Mode (managed via SM App Developer Module)">❤️ Impact: OFF</button>
                 <button id="soundToggleBtn" class="dev-sound-btn" title="Toggle audio on/off (.)">🔊 Sound: ON</button>
-                <span class="version-badge">v8.4</span>
+                <span class="version-badge">v8.5.6</span>
             </div>
         </div>
         <div class="controls-header">
@@ -45,7 +45,7 @@
                 <div class="hotkey-item"><kbd>*</kbd><span>Photo</span></div>
                 <div class="hotkey-item"><kbd>+</kbd><span>Snap</span></div>
                 <div class="hotkey-item" id="hotkeyBgRemoval" style="cursor: pointer;" title="Toggle Physical / Digital Background (click or press -)"><kbd>-</kbd><span>Background</span></div>
-                <div class="hotkey-item" id="hotkeyReload" style="cursor: pointer;" title="Reload Database (click or press ))"><kbd>)</kbd><span>Reload</span></div>
+                <div class="hotkey-item" id="hotkeyReload" style="cursor: pointer;" title="Hard Refresh Page (click or press ))"><kbd>)</kbd><span>Hard Refresh</span></div>
                 <div class="hotkey-item"><kbd>Enter</kbd><span>Trigger</span></div>
             </div>
             <div class="hotkeys-row keypad-row">
@@ -288,6 +288,6 @@
 
     <video id="transitionVideo" class="transition-overlay" muted playsinline preload="auto"></video>
 
-    <script src="static/script.js?v=8.5.5"></script>
+    <script src="static/script.js?v=8.5.6"></script>
 </body>
 </html>
