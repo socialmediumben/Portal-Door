@@ -1,5 +1,5 @@
 /**
- * PORTAL-DOOR - Google Apps Script Backend (v7.0)
+ * PORTAL-DOOR - Google Apps Script Backend (v7.1)
  * Central Cloud Database & Photo Storage for Portal Door & Social Medium App
  * 
  * Capabilities:
@@ -87,23 +87,44 @@ function getGameRoomFolder() {
   return DriveApp.createFolder('Game Room Media');
 }
 
-// Helper to get or automatically create the "Game_Room_Presets" sheet tab
+// Helper to get or automatically create/migrate the "Game_Room_Presets" sheet tab (22 columns)
 function getGameRoomPresetsSheet(ss) {
   if (!ss) ss = getSpreadsheet();
+  var expectedHeaders = [
+    'Timestamp', 'ID', 'Name', 'Card_ID', 'Uploader_Name', 'Visibility',
+    'Lighting_Name', 'Lighting_Hex', 'Brightness',
+    'Window_Media', 'Window_Media_Url',
+    'Frame_Media', 'Frame_Media_Url',
+    'Table_Media', 'Table_Media_Url',
+    'Tag', 'Description',
+    'Show_Window_Mullions', 'Table_Grid_Enabled', 'Table_Grid_Shape',
+    'Table_Grid_Color', 'Table_White_Border'
+  ];
   var sheet = ss.getSheetByName('Game_Room_Presets');
   if (!sheet) {
     sheet = ss.insertSheet('Game_Room_Presets');
-    sheet.appendRow([
-      'Timestamp', 'ID', 'Name', 'Card_ID', 'Uploader_Name', 'Visibility',
-      'Lighting_Name', 'Lighting_Hex', 'Brightness',
-      'Window_Media', 'Window_Media_Url',
-      'Frame_Media', 'Frame_Media_Url',
-      'Table_Media', 'Table_Media_Url',
-      'Tag', 'Description'
-    ]);
-    sheet.getRange(1, 1, 1, 17).setFontWeight('bold');
+    sheet.appendRow(expectedHeaders);
+    sheet.getRange(1, 1, 1, expectedHeaders.length).setFontWeight('bold');
+  } else {
+    // Auto-migrate existing sheet to include any missing overlay columns (cols 18-22)
+    var lastCol = Math.max(sheet.getLastColumn(), 1);
+    var headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+    for (var i = 0; i < expectedHeaders.length; i++) {
+      var cur = i < headers.length ? String(headers[i] || '').trim() : '';
+      if (!cur) {
+        sheet.getRange(1, i + 1).setValue(expectedHeaders[i]).setFontWeight('bold');
+      }
+    }
   }
   return sheet;
+}
+
+// Helper: Parse optional boolean cell value from Google Sheet
+function parseSheetBool(raw, defaultValue) {
+  var s = String(raw === undefined || raw === null ? '' : raw).toLowerCase().trim();
+  if (s === 'true' || s === 'yes' || s === '1') return true;
+  if (s === 'false' || s === 'no' || s === '0') return false;
+  return defaultValue;
 }
 
 // Helper: Read presets from the Game_Room_Presets sheet tab
@@ -143,6 +164,14 @@ function readGameRoomPresetsFromSheet(targetCardId, includeAll) {
       var tag = String(row[15] || 'Custom').trim();
       var description = String(row[16] || '').trim();
 
+      // Overlay columns (cols 18-22)
+      var showWindowMullions = parseSheetBool(row[17], true);
+      var tableGridEnabled = parseSheetBool(row[18], true);
+      var rawGridShape = String(row[19] || 'square').toLowerCase().trim();
+      var tableGridShape = rawGridShape === 'hex' ? 'hex' : 'square';
+      var tableGridColor = String(row[20] || '').trim() || 'rgba(255, 215, 0, 0.35)';
+      var tableWhiteBorder = parseSheetBool(row[21], null);
+
       var isPrivate = visibility === 'private';
       var isOwner = Boolean(cleanTarget && (cardId === cleanTarget || cardId.includes(cleanTarget) || cleanTarget.includes(cardId)));
       if (isPrivate && !isOwner && !includeAll) {
@@ -162,6 +191,11 @@ function readGameRoomPresetsFromSheet(targetCardId, includeAll) {
         frameMediaUrl: frameMediaUrl,
         tableMedia: tableMedia,
         tableMediaUrl: tableMediaUrl,
+        showWindowMullions: showWindowMullions,
+        tableGridEnabled: tableGridEnabled,
+        tableGridShape: tableGridShape,
+        tableGridColor: tableGridColor,
+        tableWhiteBorder: tableWhiteBorder,
         tag: tag,
         cardId: cardId,
         uploaderName: uploaderName,
@@ -278,9 +312,10 @@ function testAuthorization() {
   } catch (_) {}
   var sheet = getPhotoboothSheet(ss);
   var gameSheet = getGameRoomSheet(ss);
+  var presetSheet = getGameRoomPresetsSheet(ss);
   DriveApp.getRootFolder();
   getGameRoomFolder();
-  Logger.log("Authorization Successful! Connected to Sheet: " + ss.getName() + " | Tabs: " + sheet.getName() + ", " + gameSheet.getName());
+  Logger.log("Authorization Successful! Connected to Sheet: " + ss.getName() + " | Tabs: " + sheet.getName() + ", " + gameSheet.getName() + ", " + presetSheet.getName());
 }
 
 // Helper to ensure the "Artist" column exists on the "Buddy_Items" tab in Google Sheets
@@ -935,6 +970,13 @@ function doPost(e) {
       var pDesc = String(data.description || '').trim();
       var pTime = data.createdAt || new Date().toISOString();
 
+      // Overlay columns (cols 18-22)
+      var pShowMullions = data.showWindowMullions !== undefined ? Boolean(data.showWindowMullions) : true;
+      var pGridEnabled = data.tableGridEnabled !== undefined ? Boolean(data.tableGridEnabled) : true;
+      var pGridShape = String(data.tableGridShape || 'square').toLowerCase().trim() === 'hex' ? 'hex' : 'square';
+      var pGridColor = String(data.tableGridColor || '').trim() || 'rgba(255, 215, 0, 0.35)';
+      var pWhiteBorder = typeof data.tableWhiteBorder === 'boolean' ? data.tableWhiteBorder : null;
+
       var ss = getSpreadsheet();
       var presetSheet = getGameRoomPresetsSheet(ss);
       var values = presetSheet.getDataRange().getValues();
@@ -953,14 +995,19 @@ function doPost(e) {
         pWinMedia, pWinUrl,
         pFrameMedia, pFrameUrl,
         pTableMedia, pTableUrl,
-        pTag, pDesc
+        pTag, pDesc,
+        pShowMullions ? 'true' : 'false',
+        pGridEnabled ? 'true' : 'false',
+        pGridShape,
+        pGridColor,
+        pWhiteBorder === null ? '' : (pWhiteBorder ? 'true' : 'false')
       ];
 
       if (existingRow > 0) {
-        presetSheet.getRange(existingRow, 1, 1, 17).setNumberFormat('@').setValues([rowValues]);
+        presetSheet.getRange(existingRow, 1, 1, rowValues.length).setNumberFormat('@').setValues([rowValues]);
       } else {
         var targetRow = getLastContentRow(presetSheet) + 1;
-        presetSheet.getRange(targetRow, 1, 1, 17).setNumberFormat('@').setValues([rowValues]);
+        presetSheet.getRange(targetRow, 1, 1, rowValues.length).setNumberFormat('@').setValues([rowValues]);
       }
 
       var savedPreset = {
@@ -976,6 +1023,11 @@ function doPost(e) {
         frameMediaUrl: pFrameUrl,
         tableMedia: pTableMedia,
         tableMediaUrl: pTableUrl,
+        showWindowMullions: pShowMullions,
+        tableGridEnabled: pGridEnabled,
+        tableGridShape: pGridShape,
+        tableGridColor: pGridColor,
+        tableWhiteBorder: pWhiteBorder,
         tag: pTag,
         cardId: pCardId,
         uploaderName: pUploader,
